@@ -1,0 +1,116 @@
+---
+title: "Forecasting Practice"
+format: html
+editor: visual
+---
+
+Retail Sales Forecasting w/ Regression.
+Data us nonly sales from Jan 1987 - December 1993 for a soviiber shoip in queensalnd australia. The Goal is to forecast the final 12 months using only ealier data and compare the models 
+
+```{r}
+# Load in the data 
+url <- "https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/fpp3/souvenirs.csv"
+s_sales <- read.csv(url)
+
+```
+
+```{r}
+#Prepare the data 
+s_sales$year  <- as.integer(substr(s_sales$Month, 1, 4))
+s_sales$month <- factor(match(substr(s_sales$Month, 6, 8), month.abb), levels = 1:12)
+s_sales$t     <- seq_len(nrow(s_sales))                      # time trend
+s_sales$surf  <- as.integer(s_sales$month == "3" & s_sales$year >= 1988)  # surfing festival starts March 1988
+s_sales$log_sales <- log(s_sales$Sales)
+```
+
+```{r}
+#training/testing split 
+train <- s_sales[s_sales$year <= 1992, ]
+test  <- s_sales[s_sales$year == 1993, ]
+
+#creating small evaluation helper function
+evaluate <- function(actual, predicted) {
+  c(RMSE = sqrt(mean((actual - predicted)^2)),
+    MAPE = mean(abs(actual - predicted) / actual) * 100)
+}
+
+
+```
+
+```{r}
+#Its modeling time 
+
+#Baseline: seasonal naive, each month = same last month last year 
+
+pred_naive <- train$Sales[train$year == 1992]
+
+# linear regression model on raw sales 
+
+LMsales <- lm(Sales ~ t + month, data = train)
+
+salesPred <- predict(LMsales, newdata = test)
+
+#regression on log sales now 
+
+lmLogSales <- lm(log_sales ~ t + month, data = train)
+pred_B <- exp(predict(lmLogSales , newdata = test) + summary(lmLogSales)$sigma^2 / 2)
+
+#log model but with festival indicator 
+lmfestivalLog <- lm(log_sales ~ t + month + surf, data = train)
+pred_C <- exp(predict(lmfestivalLog , newdata = test) + summary(lmfestivalLog )$sigma^2 / 2)
+
+
+```
+
+```{r}
+#Compare models 
+
+results <- rbind(
+  "Seasonal naive baseline"        = evaluate(test$Sales, pred_naive),
+  "A: linear, raw sales"           = evaluate(test$Sales, salesPred),
+  "B: log sales, trend + month"    = evaluate(test$Sales, pred_B),
+  "C: B + festival indicator"      = evaluate(test$Sales, pred_C)
+)
+
+print(round(results, 1))
+
+cat("\nModel B R-squared (log scale, training data):", round(summary(lmLogSales)$r.squared, 3), "\n")
+cat("Model B trend coefficient:", round(coef(lmLogSales)["t"], 4),
+    "(about", round((exp(coef(lmLogSales)["t"]) - 1) * 100, 1), "% growth per month)\n")
+
+```
+
+```{r}
+#Lets check if the assumptions hold 
+
+png("residuals.png", width = 800, height = 500)
+par(mfrow = c(1, 2))
+plot(fitted(lmLogSales), resid(lmLogSales), main = "Model B: residuals vs fitted",
+     xlab = "Fitted (log sales)", ylab = "Residual"); abline(h = 0, lty = 2)
+qqnorm(resid(lmLogSales)); qqline(resid(lmLogSales))
+dev.off()
+
+
+```
+```{r}
+#Plot forecast vs actual
+
+png("forecast.png", width = 900, height = 500)
+plot(s_sales$t, s_sales$Sales, type = "l", lwd = 2, xlab = "Month index", ylab = "Sales ($)",
+     main = "Souvenir shop sales: forecast vs actual (1993 held out)")
+lines(test$t, pred_B,     col = "red",  lwd = 2)
+lines(test$t, pred_naive, col = "blue", lwd = 2, lty = 2)
+abline(v = max(train$t), lty = 3)
+legend("topleft", c("Actual", "Model B forecast", "Seasonal naive"),
+       col = c("black", "red", "blue"), lwd = 2, lty = c(1, 1, 2))
+dev.off()
+```
+
+
+
+
+
+
+
+
+
